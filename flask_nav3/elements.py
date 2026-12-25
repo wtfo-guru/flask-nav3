@@ -10,8 +10,8 @@ class NavigationItem:
     Every item inside a navigational view should derive from this class.
     """
 
-    #: Indicates whether or not the item represents the currently active route
     active = False
+    """Indicates whether or not the item represents the currently active route."""
 
     def render(self, renderer=None, **kwargs):
         """Render the navigational item using a renderer.
@@ -60,11 +60,10 @@ class View(Link):
     :param kwargs: Extra keyword arguments for :func:`~flask.url_for`
     """
 
-    #: Whether or not to consider query arguments (``?foo=bar&baz=1``) when
-    #: determining whether or not a ``View`` is active.
-
-    #: By default, query arguments are ignored."""
     ignore_query = True
+    """ Whether or not to consider query arguments (``?foo=bar&baz=1``) when
+        determining whether or not a ``View`` is active.
+        By default, query arguments are ignored."""
 
     def __init__(self, text, endpoint, **kwargs):
         """Constructor for View class."""

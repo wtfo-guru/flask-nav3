@@ -1,18 +1,22 @@
 #!/usr/bin/env just --justfile
+# boiler_plate: justfile/justfile.poetry
+# sync: true
+# version: 2
 
 dir_path := "src"
 src_path := shell('test -d $1 && echo "src" || echo "."', dir_path)
 
 # use these when not testing < python 3.11
-# PROJECT_NAME := `python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['name'])"`
-# PROJECT_VERSION := `python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])"`
+PROJECT_NAME := `python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['name'])"`
+PROJECT_VERSION := `python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])"`
 # use these when testing < python 3.11
-PROJECT_NAME := shell("grep ^name pyproject.toml | head -1 | awk '{print $NF}' | tr -d '\"'")
-PROJECT_VERSION := shell("grep ^version pyproject.toml | head -1 | awk '{print $NF}' | tr -d '\"'")
+# PROJECT_NAME := shell("grep ^name pyproject.toml | head -1 | awk '{print $NF}' | tr -d '\"'")
+# PROJECT_VERSION := shell("grep ^version pyproject.toml | head -1 | awk '{print $NF}' | tr -d '\"'")
 PACKAGE_BASE := shell('echo $1 | tr "-" "_"', PROJECT_NAME)
 PACKAGE_DIR := shell('echo $1/$2', src_path, PACKAGE_BASE)
 BUMP_VERSION := `grep ^current_version .bumpversion.cfg | awk '{print $NF}'`
-CONST_VERSION := PROJECT_VERSION
+# CONST_VERSION := shell("grep '^VERSION' $1/constants.py | awk '{print $NF}'", PACKAGE_DIR)
+CONST_VERSION := shell("if [ -f \"$1/constants.py\" ]; then v=$(grep '^VERSION' \"$1/constants.py\" | awk '{print $NF}'); fi; echo \"${v:-$2}\"", PACKAGE_DIR, PROJECT_VERSION)
 # TEST_FILES := './tests/**/*.py'
 TEST_FILES := "./tests/*.py"
 
@@ -53,7 +57,11 @@ changelog-check:
   fi
 
 ruff:
-	@poetry run ruff check --fix {{PACKAGE_DIR}} {{TEST_FILES}}
+  #!/usr/bin/env bash
+  if command -v black 2>&1> /dev/null ; then
+    black {{PACKAGE_DIR}}
+  fi
+  poetry run ruff check --fix {{PACKAGE_DIR}} {{TEST_FILES}}
 
 mypy: ruff
 	@poetry run mypy {{PACKAGE_DIR}}
@@ -71,10 +79,13 @@ unit:
 safety:
   #!/usr/bin/env bash
   set -euo pipefail
-  if head -1 /etc/systemd/resolved.conf.d/local.conf | grep -q roaming ; then
+  proxy_host=squid.metaorg.com
+  squid_port=3128
+  squid_status=$(ssh "$proxy_host" 'ss -ltn | grep -q ":${squid_port} " && echo "on" || echo "off"' 2>/dev/null)
+  if [[ "$squid_status" != "on" ]] ; then
     safety scan --full-report
   else
-    safety --proxy-host squid.metaorg.com --proxy-port 3128 --proxy-protocol http scan --full-report
+    safety --proxy-host "$squid_host" --proxy-port "$squid_port" --proxy-protocol http scan --full-report
   fi
 
 nitpick:
@@ -82,12 +93,12 @@ nitpick:
 
 test: nitpick lint package unit
 
-candidate: test
-
 citest: lint package unit
 
+candidate: test
+
 poetry-update:
-	@poetry update --with dev --with docs
+	@poetry update --with dev
 
 update: poetry-update safety
 	@pre-commit-update-repo.sh
@@ -98,9 +109,9 @@ build: version-sanity changelog-check
 publish: clean build
   #!/usr/bin/env bash
   set -euo pipefail
-  export UV_PUBLISH_USERNAME="${USER}"
-  export UV_PUBLISH_PASSWORD="$(wtfpass --db "$USER" show --plain pypi/metaorg)"
-  uv publish "--index" metaorg
+  export POETRY_HTTP_BASIC_METAORG_USERNAME="${USER}"
+  export POETRY_HTTP_BASIC_METAORG_PASSWORD="$(wtfpass --db "$USER" show --plain pypi/metaorg)"
+  poetry publish --repository metaorg
 
 clean: clean-build clean-pyc clean-test ## remove all build, test, coverage and Python artifacts
 
@@ -124,5 +135,6 @@ clean-test: ## remove test and coverage artifacts
 	@rm -fr htmlcov/
 	@rm -fr .pytest_cache
 	@rm -fr .mypy_cache
-	@rm -fr .ruff_cache
 	@rm -fr .cache
+
+# vim: set ft=just ts=2 sw=2 et:
